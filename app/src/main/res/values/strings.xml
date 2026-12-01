@@ -106,6 +106,10 @@
     <string name="add_to_personal_dictionary">Add words to personal dictionary</string>
     <!-- Description for option to add learned words to system-wide user dictionary -->
     <string name="add_to_personal_dictionary_summary">Use device personal dictionary to store learned words</string>
+    <!-- Option name for adding a word to the personal dictionary when the typed word is picked from the suggestion strip -->
+    <string name="add_picked_typed_word">Save picked typed words</string>
+    <!-- Description for "add_picked_typed_word" option -->
+    <string name="add_picked_typed_word_summary">Add the word to the personal dictionary for all languages when you pick the word as typed from the suggestions</string>
     <!-- Option name for enabling or disabling the double-space period feature that lets double tap on spacebar insert a period followed by a space -->
     <string name="use_double_space_period">Double-space period</string>
     <!-- Description for option enabling or disabling the double-space period feature that lets double tap on spacebar insert a period followed by a space -->
