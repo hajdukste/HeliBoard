@@ -230,6 +230,10 @@
     <string name="delete_swipe_letters">Letters</string>
     <!-- "delete_swipe" option to delete entire words by swiping. -->
     <string name="delete_swipe_words">Words</string>
+    <!-- Title of the setting to open the period key popup by swiping from the period key -->
+    <string name="period_swipe_popup">Period swipe</string>
+    <!-- Description for "period_swipe_popup" option. -->
+    <string name="period_swipe_popup_summary">Swipe from the period key to show its popup keys immediately</string>
     <!-- Preferences item and dialog title for backup and restore -->
     <string name="backup_restore_title">Backup and restore</string>
     <!-- Message for backup and restore dialog -->

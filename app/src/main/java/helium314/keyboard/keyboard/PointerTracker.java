@@ -714,7 +714,7 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         mIsAllowedDraggingFinger = sParams.mKeySelectionByDraggingFinger
                 || (key != null && key.isModifier())
                 || mKeyDetector.alwaysAllowsKeySelectionByDraggingFinger();
-        if (key != null && isSwiper(key.getCode()) && !sInGesture) {
+        if (key != null && isSwiper(key) && !sInGesture) {
             mKeySwipeAllowed = true;
             sInKeySwipe = true;
         }
@@ -763,12 +763,13 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         sDrawingProxy.showSlidingKeyInputPreview(null);
     }
 
-    private boolean isSwiper(final int code) {
+    private boolean isSwiper(final Key key) {
         final SettingsValues sv = Settings.getValues();
-        return switch (code) {
+        return switch (key.getCode()) {
             case Constants.CODE_SPACE -> sv.mSpaceSwipeHorizontal != KeyboardActionListener.SwipeAction.NONE
                     || sv.mSpaceSwipeVertical != KeyboardActionListener.SwipeAction.NONE;
             case KeyCode.DELETE -> sv.mDeleteSwipe > 0;
+            case Constants.CODE_PERIOD -> sv.mPeriodSwipePopup && key.getPopupKeys() != null;
             default -> false;
         };
     }
@@ -945,7 +946,8 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
         // see https://github.com/openboard-team/openboard/issues/411
         // delete swipe is excluded because it already has a distance threshold,
         // see https://github.com/openboard-team/openboard/pull/566
-        if (code != KeyCode.DELETE && SystemClock.elapsedRealtime() < mStartTime + fastTypingTimeout && sTypingTimeRecorder.isInFastTyping(eventTime))
+        // period swipe is excluded for the same reason, and because it's meant for quick typing
+        if (code != KeyCode.DELETE && code != Constants.CODE_PERIOD && SystemClock.elapsedRealtime() < mStartTime + fastTypingTimeout && sTypingTimeRecorder.isInFastTyping(eventTime))
             return;
         if (code == Constants.CODE_SPACE) {
             int dX = x - mStartX;
@@ -988,6 +990,14 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
                 }
                 mStartX += steps * sPointerStep;
                 sListener.onMoveDeletePointer(steps);
+            }
+        } else if (code == Constants.CODE_PERIOD) {
+            // Period swipe: show the popup keys as if the key was long pressed
+            if (Math.hypot(x - mStartX, y - mStartY) >= 2 * sPointerStep) {
+                // the popup keys panel is placed using the last pointer position
+                mLastX = x;
+                mLastY = y;
+                onLongPressed();
             }
         }
     }
