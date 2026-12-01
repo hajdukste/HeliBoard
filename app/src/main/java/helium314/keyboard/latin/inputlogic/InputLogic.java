@@ -11,6 +11,7 @@ import static helium314.keyboard.latin.common.SuggestionSpanUtilsKt.getTextWithS
 import android.graphics.Color;
 import android.os.Build;
 import android.os.SystemClock;
+import android.provider.UserDictionary;
 import android.text.InputType;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -67,6 +68,7 @@ import helium314.keyboard.latin.utils.InputTypeUtils;
 import helium314.keyboard.latin.utils.IntentUtils;
 import helium314.keyboard.latin.utils.Log;
 import helium314.keyboard.latin.utils.BackgroundGatheringCache;
+import helium314.keyboard.latin.utils.ExecutorUtils;
 import helium314.keyboard.latin.utils.RecapitalizeMode;
 import helium314.keyboard.latin.utils.RecapitalizeStatus;
 import helium314.keyboard.latin.utils.ScriptUtils;
@@ -74,6 +76,7 @@ import helium314.keyboard.latin.utils.StatsUtils;
 import helium314.keyboard.latin.utils.TextAtCursor;
 import helium314.keyboard.latin.utils.TextPlacement;
 import helium314.keyboard.latin.utils.TimestampKt;
+import helium314.keyboard.settings.screens.PersonalDictionaryScreenKt;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -342,8 +345,17 @@ public final class InputLogic {
             return inputTransaction;
         }
 
+        final boolean addToPersonalDictionary = settingsValues.mAddPickedTypedWord
+                && suggestionInfo.isKindOf(SuggestedWordInfo.KIND_TYPED)
+                && !mWordComposer.isBatchMode() // the "typed" word of a gesture is just a guess
+                && settingsValues.needsToLookupSuggestions() // avoid passwords and similar fields
+                && !settingsValues.mIncognitoModeEnabled;
+        final boolean wasAutoCapitalized = mWordComposer.wasAutoCapitalized() && !mWordComposer.isMostlyCaps();
         commitChosenWord(settingsValues, suggestion, suggestionInfo, LastComposedWord.COMMIT_TYPE_MANUAL_PICK, LastComposedWord.NOT_A_SEPARATOR);
         mConnection.endBatchEdit();
+        if (addToPersonalDictionary) {
+            addPickedTypedWordToPersonalDictionary(suggestion, wasAutoCapitalized, settingsValues);
+        }
         // Don't allow cancellation of manual pick
         mLastComposedWord.deactivate();
 
@@ -1679,6 +1691,30 @@ public final class InputLogic {
         final int timeStampInSeconds = (int)TimeUnit.MILLISECONDS.toSeconds(System.currentTimeMillis());
         mDictionaryFacilitator.addToUserHistory(word, wasAutoCapitalized, ngramContext,
                 timeStampInSeconds, settingsValues.mBlockPotentiallyOffensive);
+    }
+
+    /** Adds the word to the personal dictionary for all languages, unless it's already known. */
+    private void addPickedTypedWordToPersonalDictionary(final String suggestion, final boolean wasAutoCapitalized,
+            final SettingsValues settingsValues) {
+        String word = StringUtilsKt.stripTrailingSeparatorsAndConnectors(suggestion, settingsValues.mSpacingAndPunctuations);
+        if (wasAutoCapitalized) {
+            word = word.toLowerCase(getDictionaryFacilitatorLocale());
+        }
+        if (word.length() <= 1 || mDictionaryFacilitator.isValidSuggestionWord(word)) {
+            return;
+        }
+        final String wordToAdd = word;
+        ExecutorUtils.getBackgroundExecutor(ExecutorUtils.KEYBOARD).execute(() -> {
+            // adding can throw IllegalArgumentException on some devices, see DictionaryFacilitatorImpl
+            try {
+                if (!PersonalDictionaryScreenKt.doesWordExist(wordToAdd, null, mLatinIME)) {
+                    UserDictionary.Words.addWord(mLatinIME, wordToAdd,
+                            PersonalDictionaryScreenKt.WEIGHT_FOR_USER_DICTIONARY_ADDS, null, null);
+                }
+            } catch (IllegalArgumentException e) {
+                Log.w(TAG, "could not add word to personal dictionary", e);
+            }
+        });
     }
 
     private void addToHistoryIfEmoji(final String text, final SettingsValues settingsValues) {
