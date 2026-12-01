@@ -94,6 +94,7 @@ fun TextCorrectionScreen(
         Settings.PREF_USE_APPS,
         if (prefs.getBoolean(Settings.PREF_KEY_USE_PERSONALIZED_DICTS, Defaults.PREF_KEY_USE_PERSONALIZED_DICTS))
             Settings.PREF_ADD_TO_PERSONAL_DICTIONARY else null,
+        Settings.PREF_ADD_PICKED_TYPED_WORD,
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
             Settings.PREF_SPELLCHECK_SUGGEST else null,
     )
@@ -280,6 +281,11 @@ fun createCorrectionSettings(context: Context) = listOf(
         R.string.add_to_personal_dictionary, R.string.add_to_personal_dictionary_summary
     ) {
         SwitchPreference(it, Defaults.PREF_ADD_TO_PERSONAL_DICTIONARY)
+    },
+    Setting(context, Settings.PREF_ADD_PICKED_TYPED_WORD,
+        R.string.add_picked_typed_word, R.string.add_picked_typed_word_summary
+    ) {
+        SwitchPreference(it, Defaults.PREF_ADD_PICKED_TYPED_WORD)
     },
     Setting(context, Settings.PREF_SPELLCHECK_SUGGEST,
         R.string.spell_check_suggestions, R.string.spell_check_suggestions_summary

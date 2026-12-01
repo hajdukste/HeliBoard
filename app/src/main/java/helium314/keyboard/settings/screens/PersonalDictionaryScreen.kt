@@ -225,7 +225,7 @@ private fun deleteWord(wordDetails: Word, locale: Locale?, resolver: ContentReso
     }
 }
 
-private fun doesWordExist(word: String, locale: Locale?, context: Context): Boolean {
+fun doesWordExist(word: String, locale: Locale?, context: Context): Boolean {
     val hasWordProjection = arrayOf(UserDictionary.Words.WORD, UserDictionary.Words.LOCALE)
 
     val select: String
@@ -341,4 +341,4 @@ private const val DELETE_SELECTION_WITHOUT_SHORTCUT_AND_WITH_ALL_LOCALES = (User
         + UserDictionary.Words.FREQUENCY + "=? AND "
         + UserDictionary.Words.LOCALE + " is null")
 
-private const val WEIGHT_FOR_USER_DICTIONARY_ADDS = 250
+const val WEIGHT_FOR_USER_DICTIONARY_ADDS = 250
