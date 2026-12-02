@@ -825,7 +825,9 @@ private class DictionaryGroup(
             synchronized(this) {
                 try {
                     if (blacklistFile.isDirectory) blacklistFile.delete()
-                    blacklistFile.appendText("$word\n")
+                    // files written by older versions may lack the final line break
+                    val needsLineBreak = blacklistFile.length() > 0 && !blacklistFile.readText().endsWith('\n')
+                    blacklistFile.appendText(if (needsLineBreak) "\n$word\n" else "$word\n")
                 } catch (e: IOException) {
                     Log.e(TAG, "Exception while trying to add word \"$word\" to blacklist ${blacklistFile.name}", e)
                 }
@@ -839,7 +841,8 @@ private class DictionaryGroup(
             synchronized(this) {
                 try {
                     val newLines = blacklistFile.readLines().filterNot { it == word }
-                    blacklistFile.writeText(newLines.joinToString("\n"))
+                    // end every line with a line break, so words added later by addToBlacklist start on a new line
+                    blacklistFile.writeText(newLines.joinToString("") { "$it\n" })
                 } catch (e: IOException) {
                     Log.e(TAG, "Exception while trying to remove word \"$word\" to blacklist ${blacklistFile.name}", e)
                 }
