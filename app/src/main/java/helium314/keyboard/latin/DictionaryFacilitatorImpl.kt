@@ -532,6 +532,14 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         return suggestionResults
     }
 
+    /** "I" -> "i" and "I'm" -> "i'm" etc. Capitalization at sentence start is applied later, like for other words. */
+    private fun lowercasePronounI(info: SuggestedWordInfo): SuggestedWordInfo {
+        val word = info.word
+        if (word.isEmpty() || word[0] != 'I') return info
+        if (word.length > 1 && word[1] != '\'' && word[1] != '’') return info
+        return info.copy(word = "i" + word.substring(1))
+    }
+
     private fun getSuggestions(
         composedData: ComposedData, ngramContext: NgramContext,
         settingsValuesForSuggestion: SettingsValuesForSuggestion, sessionId: Int,
@@ -539,6 +547,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     ): List<SuggestedWordInfo> {
         val suggestions = ArrayList<SuggestedWordInfo>()
         val weightForLocale = dictGroup.getWeightForLocale(dictionaryGroups, composedData.mIsBatchMode)
+        val lowercaseI = Settings.getValues().mLowercaseI && dictGroup.locale.language == "en"
         for (dictType in DictionaryFacilitator.ALL_DICTIONARY_TYPES) {
             val dictionary = dictGroup.getDict(dictType) ?: continue
             val dictionarySuggestions = dictionary.getSuggestions(composedData, ngramContext, proximityInfoHandle,
@@ -552,7 +561,9 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
             // (if the main dict contains shortcuts to non-words, this will break!)
             val checkForGarbage = composedData.mIsBatchMode && (dictType == Dictionary.TYPE_USER_HISTORY || dictType == Dictionary.TYPE_MAIN)
 
-            for (info in dictionarySuggestions) {
+            for (dictInfo in dictionarySuggestions) {
+                // done before the blacklist check, so a blacklisted "I" doesn't block "i"
+                val info = if (lowercaseI) lowercasePronounI(dictInfo) else dictInfo
                 val word = info.word
                 if (isBlacklisted(word) || SupportedEmojis.isUnsupported(word)) // don't add blacklisted words and unsupported emojis
                     continue
@@ -562,7 +573,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
                     && word.length > 2 // should exclude most symbol shortcuts
                     && info.sourceDict.mDictType == dictType // dictType is always main, but info.mSourceDict.mDictType contains the actual dict (main dict is a dictionary group)
                     && !mightBeEmoji(word) // simplified check for performance reasons
-                    && !dictionary.isInDictionary(word)
+                    && !dictionary.isInDictionary(dictInfo.word) // the dictionary only knows the original word
                 )
                     continue
 
