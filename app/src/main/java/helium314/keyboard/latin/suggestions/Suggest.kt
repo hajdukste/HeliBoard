@@ -27,6 +27,7 @@ import helium314.keyboard.latin.settings.Settings
 import helium314.keyboard.latin.settings.SettingsValuesForSuggestion
 import helium314.keyboard.latin.utils.AutoCorrectionUtils
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.LowercaseI
 import helium314.keyboard.latin.utils.BackgroundGatheringCache
 import helium314.keyboard.latin.utils.TextAtCursor
 import helium314.keyboard.latin.utils.WordData
@@ -192,6 +193,10 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         typedWordInfo: SuggestedWordInfo?
     ): Pair<Boolean, Boolean> {
         val consideredWord = typedWordString.dropLast(trailingSingleQuotesCount)
+        // With "lowercase i", "i" / "i'm" / ... is a valid typed word, so the checks below may autocorrect it to a
+        // word that fits the context better (e.g. "it"). Always keep the pronoun as typed instead.
+        if (Settings.getValues().mLowercaseI && LowercaseI.isPronoun(consideredWord))
+            return false to false
         val firstAndTypedEmptyInfos by lazy { getEmptyWordSuggestions() }
 
         val scoreLimit = Settings.getValues().mScoreLimitForAutocorrect
