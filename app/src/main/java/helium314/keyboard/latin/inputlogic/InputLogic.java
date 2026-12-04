@@ -1185,7 +1185,7 @@ public final class InputLogic {
             mSpaceState = SpaceState.SWAP_PUNCTUATION;
             mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
         } else if (Constants.CODE_SPACE == codePoint) {
-            if (!(mSuggestedWords instanceof PunctuationSuggestions)) {
+            if (!(mSuggestedWords instanceof PunctuationSuggestions) || settingsValues.mPunctuationBeforeSpace) {
                 mSpaceState = SpaceState.WEAK;
             }
 
@@ -1515,6 +1515,10 @@ public final class InputLogic {
             mConnection.removeTrailingSpace();
             return false;
         }
+        if (SpaceState.WEAK == inputTransaction.getSpaceState() && !isFromSuggestionStrip
+                && shouldMovePunctuationBeforeSpace(codePoint, inputTransaction.getSettingsValues())) {
+            return true;
+        }
         if ((SpaceState.WEAK == inputTransaction.getSpaceState()
                 || SpaceState.SWAP_PUNCTUATION == inputTransaction.getSpaceState())
                 && isFromSuggestionStrip) {
@@ -1527,6 +1531,25 @@ public final class InputLogic {
             mConnection.removeTrailingSpace();
         }
         return false;
+    }
+
+    /**
+     * Whether a punctuation sign typed right after "word " should be swapped with the space,
+     * resulting in "word. " instead of "word .".
+     */
+    private boolean shouldMovePunctuationBeforeSpace(final int codePoint, final SettingsValues settingsValues) {
+        if (!settingsValues.mPunctuationBeforeSpace
+                || !settingsValues.mSpacingAndPunctuations.mCurrentLanguageHasSpaces
+                || !settingsValues.isUsuallyFollowedBySpace(codePoint)
+                || settingsValues.isUsuallyPrecededBySpace(codePoint)
+                || Character.getType(codePoint) == Character.CURRENCY_SYMBOL) {
+            return false;
+        }
+        final CharSequence before = mConnection.getTextBeforeCursor(3, 0);
+        if (before == null || before.length() < 2 || before.charAt(before.length() - 1) != Constants.CODE_SPACE) {
+            return false;
+        }
+        return Character.isLetterOrDigit(Character.codePointBefore(before, before.length() - 1));
     }
 
     public void startDoubleSpacePeriodCountdown(final InputTransaction inputTransaction) {

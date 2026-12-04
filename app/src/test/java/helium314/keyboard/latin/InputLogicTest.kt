@@ -219,6 +219,35 @@ class InputLogicTest {
         assertEquals("hello. a", textBeforeCursor)
     }
 
+    @Test fun `punctuation before space`() {
+        chainInput("hello .")
+        assertEquals("hello .", text)
+        latinIME.prefs().edit { putBoolean(Settings.PREF_PUNCTUATION_BEFORE_SPACE, true) }
+        setText("")
+        chainInput("hello ")
+        inputWithSwap('.')
+        assertEquals("hello. ", text)
+        chainInput("there ")
+        inputWithSwap(',')
+        assertEquals("hello. there, ", text)
+        // backspace undoes the swap
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("hello. there ,", text)
+        // not for symbols that are usually preceded by space, or currency symbols
+        setText("")
+        chainInput("hello (")
+        assertEquals("hello (", text)
+        setText("")
+        chainInput("pay $")
+        assertEquals("pay $", text)
+        // not after a non-word
+        setText("")
+        chainInput("hello")
+        inputWithSwap('.')
+        chainInput(" .")
+        assertEquals("hello. .", text)
+    }
+
     @Test fun autospaceButWithTextAfter() {
         setText("hello there")
         setCursorPosition(5) // after hello
@@ -765,6 +794,13 @@ class InputLogicTest {
         assertEquals(textBeforeCursor + textAfterCursor, getTextFromConnection())
         if (composer.isComposingWord) // if we're not composing any more cursor is always at the end
             assertEquals(oldIsAtEnd, !composer.isCursorFrontOrMiddleOfComposingWord)
+        checkConnectionConsistency()
+    }
+
+    // input that may swap with the space before, which the checks in input() don't expect
+    private fun inputWithSwap(char: Char) {
+        latinIME.onEvent(Event.createEventForCodePointFromUnknownSource(char.code))
+        handleMessages()
         checkConnectionConsistency()
     }
 
