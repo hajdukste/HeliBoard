@@ -33,6 +33,7 @@ import helium314.keyboard.latin.suggestions.SuggestedWords
 import helium314.keyboard.latin.suggestions.SuggestedWordInfo
 import helium314.keyboard.latin.suggestions.SuggestionResults
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.LowercaseI
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.getSecondaryLocales
 import helium314.keyboard.latin.utils.locale
@@ -534,10 +535,8 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
     /** "I" -> "i" and "I'm" -> "i'm" etc. Capitalization at sentence start is applied later, like for other words. */
     private fun lowercasePronounI(info: SuggestedWordInfo): SuggestedWordInfo {
-        val word = info.word
-        if (word.isEmpty() || word[0] != 'I') return info
-        if (word.length > 1 && word[1] != '\'' && word[1] != '’') return info
-        return info.copy(word = "i" + word.substring(1))
+        val word = LowercaseI.lowercase(info.word)
+        return if (word === info.word) info else info.copy(word = word)
     }
 
     private fun getSuggestions(
