@@ -269,6 +269,10 @@
     <string name="autospace_after_punctuation">Autospace after punctuation</string>
     <!-- Description for "autospace_after_punctuation" setting -->
     <string name="autospace_after_punctuation_summary">Automatically insert space after punctuation when typing a new word</string>
+    <!-- Option to move punctuation typed after a space in front of that space -->
+    <string name="punctuation_before_space">Move punctuation before space</string>
+    <!-- Description for "punctuation_before_space" setting -->
+    <string name="punctuation_before_space_summary">When typing punctuation like . or , right after a space that follows a word, place it before the space</string>
     <!-- Preferences item for inserting space after manualle picking a suggestion -->
     <string name="autospace_after_suggestion">Autospace after picking a suggestion</string>
     <!-- Preferences item for inserting space before entering a word using gesture typing -->
