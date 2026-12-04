@@ -219,6 +219,35 @@ class InputLogicTest {
         assertEquals("hello. a", textBeforeCursor)
     }
 
+    @Test fun `punctuation before space`() {
+        chainInput("hello .")
+        assertEquals("hello .", text)
+        latinIME.prefs().edit { putBoolean(Settings.PREF_PUNCTUATION_BEFORE_SPACE, true) }
+        setText("")
+        chainInput("hello ")
+        inputWithSwap('.')
+        assertEquals("hello. ", text)
+        chainInput("there ")
+        inputWithSwap(',')
+        assertEquals("hello. there, ", text)
+        // backspace undoes the swap
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("hello. there ,", text)
+        // not for symbols that are usually preceded by space, or currency symbols
+        setText("")
+        chainInput("hello (")
+        assertEquals("hello (", text)
+        setText("")
+        chainInput("pay $")
+        assertEquals("pay $", text)
+        // not after a non-word
+        setText("")
+        chainInput("hello")
+        inputWithSwap('.')
+        chainInput(" .")
+        assertEquals("hello. .", text)
+    }
+
     @Test fun autospaceButWithTextAfter() {
         setText("hello there")
         setCursorPosition(5) // after hello
@@ -666,6 +695,68 @@ class InputLogicTest {
         assertEquals("hello", text)
     }
 
+    @Test fun `revert autocorrect on delete after typing more`() {
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        chainInput("hullo")
+        getAutocorrectedWithSpaceAfter("hello", "hullo")
+        chainInput("there")
+        assertEquals("hello there", text)
+        repeat(5) { functionalKeyPress(KeyCode.DELETE) }
+        assertEquals("hello ", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("hullo", text)
+        // reverted only once, next delete is a normal delete
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("hull", text)
+    }
+
+    @Test fun `revert autocorrect into multiple words on delete after typing more`() {
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        chainInput("thequick")
+        getAutocorrectedWithSpaceAfter("the quick", "thequick")
+        chainInput("fox")
+        assertEquals("the quick fox", text)
+        repeat(3) { functionalKeyPress(KeyCode.DELETE) }
+        assertEquals("the quick ", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("thequick", text)
+    }
+
+    @Test fun `revert earlier of two autocorrects on delete`() {
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        chainInput("hullo")
+        getAutocorrectedWithSpaceAfter("hello", "hullo")
+        chainInput("thera")
+        getAutocorrectedWithSpaceAfter("there", "thera")
+        assertEquals("hello there ", text)
+        functionalKeyPress(KeyCode.DELETE) // immediate revert
+        assertEquals("hello thera", text)
+        repeat(5) { functionalKeyPress(KeyCode.DELETE) }
+        assertEquals("hello ", text)
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("hullo", text)
+    }
+
+    @Test fun `no delayed revert of autocorrect when disabled or followed by text`() {
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        latinIME.prefs().edit { putBoolean(Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, false) }
+        chainInput("hullo")
+        getAutocorrectedWithSpaceAfter("hello", "hullo")
+        chainInput("there")
+        repeat(6) { functionalKeyPress(KeyCode.DELETE) }
+        assertEquals("hello", text)
+
+        // don't revert if the reverted word would merge with the text after the cursor
+        reset()
+        setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT)
+        chainInput("hullo")
+        getAutocorrectedWithSpaceAfter("hello", "hullo")
+        chainInput("there")
+        setCursorPosition(6) // after "hello "
+        functionalKeyPress(KeyCode.DELETE)
+        assertEquals("hellothere", text)
+    }
+
     @Test fun `remove glide typing word on delete`() {
         glideTypingInput("hello")
         assertEquals("hello", text)
@@ -765,6 +856,13 @@ class InputLogicTest {
         assertEquals(textBeforeCursor + textAfterCursor, getTextFromConnection())
         if (composer.isComposingWord) // if we're not composing any more cursor is always at the end
             assertEquals(oldIsAtEnd, !composer.isCursorFrontOrMiddleOfComposingWord)
+        checkConnectionConsistency()
+    }
+
+    // input that may swap with the space before, which the checks in input() don't expect
+    private fun inputWithSwap(char: Char) {
+        latinIME.onEvent(Event.createEventForCodePointFromUnknownSource(char.code))
+        handleMessages()
         checkConnectionConsistency()
     }
 

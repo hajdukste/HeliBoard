@@ -111,6 +111,7 @@ object Defaults {
     const val PREF_DELETE_SWIPE = 1
     const val PREF_PERIOD_SWIPE_POPUP = false
     const val PREF_AUTOSPACE_AFTER_PUNCTUATION = false
+    const val PREF_PUNCTUATION_BEFORE_SPACE = false
     const val PREF_AUTOSPACE_AFTER_SUGGESTION = true
     const val PREF_AUTOSPACE_AFTER_GESTURE_TYPING = true
     const val PREF_AUTOSPACE_BEFORE_GESTURE_TYPING = true

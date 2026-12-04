@@ -133,6 +133,22 @@ public final class InputLogic {
 
     private boolean mJustRevertedACommit = false;
 
+    /** Recent auto-corrections that can still be reverted by backspacing to them, oldest first. */
+    private final ArrayList<RevertibleAutoCorrection> mRevertibleAutoCorrections = new ArrayList<>();
+    private static final int MAX_REVERTIBLE_AUTO_CORRECTIONS = 20;
+    /** The originally typed word of the last reverted auto-correction, shown in the suggestion strip. */
+    @Nullable private String mRevertedTypedWord = null;
+
+    private static final class RevertibleAutoCorrection {
+        final LastComposedWord mWord;
+        /** Cursor position right after the committed word and its separator. */
+        final int mEndPosition;
+        RevertibleAutoCorrection(final LastComposedWord word, final int endPosition) {
+            mWord = word;
+            mEndPosition = endPosition;
+        }
+    }
+
     private long mCursorMoveExpectedUntil = 0L;
 
     /**
@@ -172,6 +188,8 @@ public final class InputLogic {
         }
         mWordComposer.restartCombining(combiningSpec);
         resetComposingState(true /* alsoResetLastComposedWord */);
+        mRevertibleAutoCorrections.clear();
+        mRevertedTypedWord = null;
         mDeleteCount = 0;
         mSpaceState = SpaceState.NONE;
         mRecapitalizeStatus.disable(); // Do not perform recapitalize until the cursor is moved once
@@ -1197,7 +1215,7 @@ public final class InputLogic {
             mSpaceState = SpaceState.SWAP_PUNCTUATION;
             mSuggestionStripViewAccessor.setNeutralSuggestionStrip();
         } else if (Constants.CODE_SPACE == codePoint) {
-            if (!(mSuggestedWords instanceof PunctuationSuggestions)) {
+            if (!(mSuggestedWords instanceof PunctuationSuggestions) || settingsValues.mPunctuationBeforeSpace) {
                 mSpaceState = SpaceState.WEAK;
             }
 
@@ -1345,6 +1363,12 @@ public final class InputLogic {
                 return;
             }
         }
+        if (sv.mBackspaceRevertsAutocorrect && !deleteWord && !event.isKeyRepeat()
+                && tryRevertEarlierAutoCorrection(inputTransaction)) {
+            StatsUtils.onRevertAutoCorrect();
+            restartSuggestionsAfterDelete(inputTransaction);
+            return;
+        }
 
         // No cancelling of commit/double space/swap: we have a regular backspace.
         // We should backspace one char and restart suggestion if at the end of a word.
@@ -1431,6 +1455,35 @@ public final class InputLogic {
             unlearnWordBeingDeleted(inputTransaction.getSettingsValues());
         }
         restartSuggestionsAfterDelete(inputTransaction);
+    }
+
+    /**
+     * Reverts an auto-correction that was committed before other text was typed, if the user
+     * has backspaced back to the end of it (i.e. right after its separator).
+     * @return whether an auto-correction was reverted.
+     */
+    private boolean tryRevertEarlierAutoCorrection(final InputTransaction inputTransaction) {
+        if (mRevertibleAutoCorrections.isEmpty() || mConnection.hasSelection()) return false;
+        final int cursor = mConnection.getExpectedSelectionStart();
+        // forget auto-corrections that have been (partially) deleted or are after the cursor
+        for (int i = mRevertibleAutoCorrections.size() - 1; i >= 0; i--) {
+            if (mRevertibleAutoCorrections.get(i).mEndPosition > cursor)
+                mRevertibleAutoCorrections.remove(i);
+        }
+        if (mRevertibleAutoCorrections.isEmpty()) return false;
+        final RevertibleAutoCorrection last = mRevertibleAutoCorrections.get(mRevertibleAutoCorrections.size() - 1);
+        if (last.mEndPosition != cursor) return false;
+        final String expectedText = last.mWord.mCommittedWord.toString() + last.mWord.mSeparatorString;
+        final CharSequence textBeforeCursor = mConnection.getTextBeforeCursor(expectedText.length(), 0);
+        if (textBeforeCursor == null || !expectedText.equals(textBeforeCursor.toString())
+                || mConnection.isCursorFollowedByWordCharacter(inputTransaction.getSettingsValues().mSpacingAndPunctuations)) {
+            // text was changed in some other way, or the reverted word would merge with following text
+            mRevertibleAutoCorrections.remove(mRevertibleAutoCorrections.size() - 1);
+            return false;
+        }
+        mLastComposedWord = last.mWord;
+        revertCommit(inputTransaction);
+        return true;
     }
 
     private void restartSuggestionsAfterDelete(InputTransaction inputTransaction) {
@@ -1527,6 +1580,10 @@ public final class InputLogic {
             mConnection.removeTrailingSpace();
             return false;
         }
+        if (SpaceState.WEAK == inputTransaction.getSpaceState() && !isFromSuggestionStrip
+                && shouldMovePunctuationBeforeSpace(codePoint, inputTransaction.getSettingsValues())) {
+            return true;
+        }
         if ((SpaceState.WEAK == inputTransaction.getSpaceState()
                 || SpaceState.SWAP_PUNCTUATION == inputTransaction.getSpaceState())
                 && isFromSuggestionStrip) {
@@ -1539,6 +1596,25 @@ public final class InputLogic {
             mConnection.removeTrailingSpace();
         }
         return false;
+    }
+
+    /**
+     * Whether a punctuation sign typed right after "word " should be swapped with the space,
+     * resulting in "word. " instead of "word .".
+     */
+    private boolean shouldMovePunctuationBeforeSpace(final int codePoint, final SettingsValues settingsValues) {
+        if (!settingsValues.mPunctuationBeforeSpace
+                || !settingsValues.mSpacingAndPunctuations.mCurrentLanguageHasSpaces
+                || !settingsValues.isUsuallyFollowedBySpace(codePoint)
+                || settingsValues.isUsuallyPrecededBySpace(codePoint)
+                || Character.getType(codePoint) == Character.CURRENCY_SYMBOL) {
+            return false;
+        }
+        final CharSequence before = mConnection.getTextBeforeCursor(3, 0);
+        if (before == null || before.length() < 2 || before.charAt(before.length() - 1) != Constants.CODE_SPACE) {
+            return false;
+        }
+        return Character.isLetterOrDigit(Character.codePointBefore(before, before.length() - 1));
     }
 
     public void startDoubleSpacePeriodCountdown(final InputTransaction inputTransaction) {
@@ -1888,7 +1964,9 @@ public final class InputLogic {
         mWordComposer.setCursorPositionWithinWord(typedWordString.codePointCount(0, numberOfCharsInWordBeforeCursor));
         mConnection.setComposingRegion(expectedCursorPosition - numberOfCharsInWordBeforeCursor,
                 expectedCursorPosition + word.getNumberOfCharsAfterCursor());
-        if (suggestions.size() <= 1) {
+        if (suggestions.size() <= 1 || typedWordString.equals(mRevertedTypedWord)) {
+            // For a reverted auto-correction we always compute suggestions, so the original
+            // word can be shown next to them (see addRevertedTypedWord).
             // If there weren't any suggestion spans on this word, suggestions#size() will be 1
             // if shouldIncludeResumedWordInSuggestions is true, 0 otherwise. In this case, we
             // have no useful suggestions, so we will try to compute some for it instead.
@@ -1921,6 +1999,13 @@ public final class InputLogic {
      */
     private void revertCommit(final InputTransaction inputTransaction) {
         final CharSequence originallyTypedWord = mLastComposedWord.mTypedWord;
+        // the reverted auto-correction (and anything after it) can't be reverted again
+        final int cursorBeforeRevert = mConnection.getExpectedSelectionStart();
+        for (int i = mRevertibleAutoCorrections.size() - 1; i >= 0; i--) {
+            if (mRevertibleAutoCorrections.get(i).mEndPosition >= cursorBeforeRevert)
+                mRevertibleAutoCorrections.remove(i);
+        }
+        mRevertedTypedWord = originallyTypedWord.toString();
         final CharSequence committedWord = mLastComposedWord.mCommittedWord;
         final String committedWordString = committedWord.toString();
         final int cancelLength = committedWord.length();
@@ -2465,6 +2550,16 @@ public final class InputLogic {
         // LastComposedWord#didCommitTypedWord by string equality of the remembered
         // strings.
         mLastComposedWord = mWordComposer.commitWord(commitType, chosenWord, separatorString, ngramContext);
+        mRevertedTypedWord = null;
+        if (commitType == LastComposedWord.COMMIT_TYPE_DECIDED_WORD && mLastComposedWord.canRevertCommit()
+                && mConnection.getExpectedSelectionStart() >= 0) {
+            // remember the auto-correction, so it can be reverted even after typing more text
+            // the separator is committed after this, so the end position includes it
+            mRevertibleAutoCorrections.add(new RevertibleAutoCorrection(mLastComposedWord,
+                    mConnection.getExpectedSelectionStart() + separatorString.length()));
+            if (mRevertibleAutoCorrections.size() > MAX_REVERTIBLE_AUTO_CORRECTIONS)
+                mRevertibleAutoCorrections.remove(0);
+        }
         if (DebugFlags.DEBUG_ENABLED) {
             long runTimeMillis = SystemClock.elapsedRealtime() - startTimeMillis;
             Log.d(TAG, "commitChosenWord() : " + runTimeMillis + " ms to run "
@@ -2542,8 +2637,9 @@ public final class InputLogic {
         mWordComposer.adviseCapitalizedModeBeforeFetchingSuggestions(
                 getActualCapsMode(settingsValues, KeyboardSwitcher.getInstance().getKeyboardCapsMode()));
         try {
+            final WordComposer wordComposer = mWordComposer.copy();
             SuggestedWords suggestedWords = mSuggest.getSuggestedWords(
-                    mWordComposer.copy(),
+                    wordComposer,
                     textAtCursor,
                     getNgramContextFromNthPreviousWordForSuggestion(
                         settingsValues.mSpacingAndPunctuations,
@@ -2555,13 +2651,43 @@ public final class InputLogic {
                     settingsValues.mSettingsValuesForSuggestion,
                     settingsValues.mAutoCorrectEnabled,
                     inputStyle, sequenceNumber);
-            callback.onGetSuggestedWords(suggestedWords);
+            callback.onGetSuggestedWords(addRevertedTypedWord(suggestedWords, wordComposer));
         } catch (Exception e) {
             // better go without suggestions than have the keyboard crash
             Log.e(TAG, "Error fetching suggested words, using empty words instead", e);
             callback.onGetSuggestedWords(SuggestedWords.getEmptyInstance());
             KeyboardSwitcher.getInstance().showToast("Error getting suggestions", true);
         }
+    }
+
+    /**
+     * If the composing word is the originally typed word of a reverted auto-correction, make
+     * sure it's shown left of the center suggestion. It's added as typed word, so picking it
+     * may add it to the personal dictionary.
+     */
+    private SuggestedWords addRevertedTypedWord(final SuggestedWords suggestedWords, final WordComposer wordComposer) {
+        final String revertedWord = mRevertedTypedWord;
+        if (revertedWord == null || !wordComposer.isComposingWord() || wordComposer.isBatchMode()
+                || !revertedWord.equals(wordComposer.getTypedWord())
+                // the strip positions below assume the typed word at index 0 is not shown
+                || suggestedWords.getInputStyle() != InputStyle.TYPING
+                || suggestedWords.isEmpty()) {
+            return suggestedWords;
+        }
+        final ArrayList<SuggestedWordInfo> suggestions = new ArrayList<>(suggestedWords.getSuggestedWordInfoList());
+        for (int i = suggestions.size() - 1; i > SuggestedWords.INDEX_OF_TYPED_WORD; i--) {
+            if (revertedWord.equals(suggestions.get(i).getWord()))
+                suggestions.remove(i);
+        }
+        final SuggestedWordInfo revertedWordInfo = new SuggestedWordInfo(revertedWord, "",
+                SuggestedWordInfo.MAX_SCORE, SuggestedWordInfo.KIND_TYPED, Dictionary.DICTIONARY_USER_TYPED,
+                SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE, null);
+        // index 1 is shown in the center, index 2 left of it
+        suggestions.add(Math.min(2, suggestions.size()), revertedWordInfo);
+        return new SuggestedWords(suggestions, suggestedWords.getRawSuggestions(),
+                suggestedWords.getTypedWordInfo(), suggestedWords.getTypedWordValid(),
+                suggestedWords.getWillAutoCorrect(), suggestedWords.isObsoleteSuggestions(),
+                suggestedWords.getInputStyle(), suggestedWords.getSequenceNumber());
     }
 
     /**
