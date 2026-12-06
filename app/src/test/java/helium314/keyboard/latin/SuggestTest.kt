@@ -327,6 +327,48 @@ class SuggestTest {
         assertEquals(listOf("next", "another"), results.suggestedWordInfoList.map { it.word })
     }
 
+    @Test fun `lowercase words`() {
+        latinIME.prefs().edit { putBoolean(Settings.PREF_LOWERCASE_WORDS, true) }
+        tapTypingSuggestions = suggestionResults(listOf(
+            suggestion("Monday", 1500000),
+            suggestion("NASA", 700000),
+            suggestion("money", 650000),
+        ))
+        assertEquals(listOf("mona", "monday", "nasa", "money"), getSuggestedWords(false, "mona", CapsMode.OFF).suggestedWordInfoList.map { it.word })
+        // still capitalized with shift
+        assertEquals(listOf("Mona", "Monday", "Nasa", "Money"), getSuggestedWords(false, "Mona", CapsMode.MANUAL).suggestedWordInfoList.map { it.word })
+        // next word and glide typing suggestions
+        nextWordSuggestions = suggestionResults(listOf(suggestion("Monday", 300)))
+        assertEquals(listOf("monday"), getSuggestedWords(false, "", CapsMode.OFF).suggestedWordInfoList.map { it.word })
+        glideTypingSuggestions = suggestionResults(listOf(suggestion("Monday", 1500000)))
+        assertEquals(listOf("monday"), getSuggestedWords(true, "", CapsMode.OFF).suggestedWordInfoList.map { it.word })
+        // shortcuts are kept
+        tapTypingSuggestions = suggestionResults(listOf(suggestion("Thanks!", 1500000, shortcut = true)))
+        assertEquals(listOf("thx", "Thanks!"), getSuggestedWords(false, "thx", CapsMode.OFF).suggestedWordInfoList.map { it.word })
+        latinIME.prefs().edit { putBoolean(Settings.PREF_LOWERCASE_WORDS, false) } // don't affect other tests
+    }
+
+    @Test fun `lowercase words keep a typed lowercase word that is capitalized in the dictionary`() {
+        enableAutocorrect(confidenceVeryAggressive)
+        tapTypingSuggestions = suggestionResults(listOf(
+            suggestion("Monday", 1500000),
+            suggestion("money", 650000),
+        ))
+        // the next word data knows "Monday" better than "money" in this context
+        nextWordSuggestions = suggestionResults(listOf(suggestion("money", 200), suggestion("Monday", 250)))
+        // without the setting, "monday" is corrected to "Monday"
+        val off = getSuggestedWords(false, "monday", CapsMode.OFF)
+        assert(off.willAutoCorrect)
+        assertEquals("Monday", off.suggestedWordInfoList[1].word)
+        // with it, "monday" is a valid word and stays, it must not be corrected to "money"
+        latinIME.prefs().edit { putBoolean(Settings.PREF_LOWERCASE_WORDS, true) }
+        enableAutocorrect(confidenceVeryAggressive)
+        val on = getSuggestedWords(false, "monday", CapsMode.OFF)
+        assert(!on.willAutoCorrect)
+        assertEquals(listOf("monday", "money"), on.suggestedWordInfoList.map { it.word })
+        latinIME.prefs().edit { putBoolean(Settings.PREF_LOWERCASE_WORDS, false) } // don't affect other tests
+    }
+
     @Test fun `single letter suggestions are suppressed dependent on score of other suggestions`() {
         glideTypingSuggestions = suggestionResults(listOf(
             suggestion("a", 100),
