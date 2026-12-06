@@ -233,6 +233,12 @@ class InputLogicTest {
         // backspace undoes the swap
         functionalKeyPress(KeyCode.DELETE)
         assertEquals("hello. there ,", text)
+        // only for period and comma
+        for (c in listOf("!", "?", ";", ":")) {
+            setText("")
+            chainInput("hello $c")
+            assertEquals("hello $c", text)
+        }
         // not for symbols that are usually preceded by space, or currency symbols
         setText("")
         chainInput("hello (")

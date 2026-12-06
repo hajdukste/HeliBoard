@@ -1540,9 +1540,7 @@ public final class InputLogic {
     private boolean shouldMovePunctuationBeforeSpace(final int codePoint, final SettingsValues settingsValues) {
         if (!settingsValues.mPunctuationBeforeSpace
                 || !settingsValues.mSpacingAndPunctuations.mCurrentLanguageHasSpaces
-                || !settingsValues.isUsuallyFollowedBySpace(codePoint)
-                || settingsValues.isUsuallyPrecededBySpace(codePoint)
-                || Character.getType(codePoint) == Character.CURRENCY_SYMBOL) {
+                || (codePoint != Constants.CODE_PERIOD && codePoint != Constants.CODE_COMMA)) {
             return false;
         }
         final CharSequence before = mConnection.getTextBeforeCursor(3, 0);
