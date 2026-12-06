@@ -105,6 +105,8 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
             suggestionsContainer.sortByDescending { it.score }
         }
 
+        // before capitalizing, so sentence start and shift still capitalize
+        if (Settings.getValues().mLowercaseWords) lowercaseWords(suggestionsContainer, mDictionaryFacilitator.mainLocale)
         capitalizeAndAddTrailingSingleQuotes(suggestionsContainer, capsMode, trailingSingleQuotesCount, mDictionaryFacilitator.mainLocale)
         val capitalizedTypedWord = capitalize(typedWordString, capsMode, mDictionaryFacilitator.mainLocale)
 
@@ -324,6 +326,7 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
 
         // order is important, because capitalize may result in duplicate suggestions (e.g. frank and Frank),
         // which we want to remove before making the first 2 suggestions non-emoji
+        if (Settings.getValues().mLowercaseWords) lowercaseWords(suggestionsContainer, locale)
         capitalizeAndAddTrailingSingleQuotes(suggestionsContainer, capsMode, 0, locale)
         SuggestedWordInfo.removeDupsAndTypedWord(null, suggestionsContainer)
         makeFirstTwoSuggestionsNonEmoji(suggestionsContainer)
@@ -382,12 +385,17 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
     /** get suggestions based on the current ngram context, with an empty typed word (that's what next word suggestions do)  */
     private fun getNextWordSuggestions(ngramContext: NgramContext, keyboard: Keyboard, inputStyle: InputStyle,
                                        settingsValuesForSuggestion: SettingsValuesForSuggestion): SuggestionResults {
-        val cachedResults = nextWordSuggestionsCache[ngramContext]
-        if (cachedResults != null) return cachedResults
-        val newResults = mDictionaryFacilitator.getSuggestionResults(ComposedData(InputPointers(1),
-            false, ""), ngramContext, keyboard, settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyle)
-        nextWordSuggestionsCache[ngramContext] = newResults
-        return newResults
+        val results = nextWordSuggestionsCache[ngramContext]
+            ?: mDictionaryFacilitator.getSuggestionResults(ComposedData(InputPointers(1),
+                false, ""), ngramContext, keyboard, settingsValuesForSuggestion, SESSION_ID_TYPING, inputStyle)
+                .also { nextWordSuggestionsCache[ngramContext] = it }
+        if (!Settings.getValues().mLowercaseWords) return results
+        // Also lowercase here: autocorrect compares the typed word with these to see whether it fits the context,
+        // and a typed "monday" must be found as "monday", or it could be autocorrected to a different word.
+        val lowercased = ArrayList(results)
+        lowercaseWords(lowercased, mDictionaryFacilitator.mainLocale)
+        return SuggestionResults(results.capacity, results.ngramContext, results.firstSuggestionExceedsConfidenceThreshold)
+            .apply { addAll(lowercased) }
     }
 
     companion object {
@@ -404,6 +412,21 @@ class Suggest(private val mDictionaryFacilitator: DictionaryFacilitator) {
         private const val MAXIMUM_AUTO_CORRECT_LENGTH_FOR_GERMAN = 12
         // TODO: should we add Finnish here?
         private val sLanguageToMaximumAutoCorrectionWithSpaceLength = hashMapOf(Locale.GERMAN.language to MAXIMUM_AUTO_CORRECT_LENGTH_FOR_GERMAN)
+
+        /**
+         * "Monday" -> "monday" and "NASA" -> "nasa" for [Settings.PREF_LOWERCASE_WORDS]. Applied to the final
+         * suggestions, so it also covers words that don't come from a dictionary. Shortcuts and personal dictionary
+         * words are kept as the user added them.
+         */
+        private fun lowercaseWords(suggestions: MutableList<SuggestedWordInfo>, defaultLocale: Locale) {
+            for (i in suggestions.indices) {
+                val info = suggestions[i]
+                if (info.isKindOf(SuggestedWordInfo.KIND_SHORTCUT) || info.sourceDict.mDictType == Dictionary.TYPE_USER)
+                    continue
+                val lowercase = info.word.lowercase(info.sourceDict.mLocale ?: defaultLocale)
+                if (lowercase != info.word) suggestions[i] = info.copy(word = lowercase)
+            }
+        }
 
         private fun capitalizeAndAddTrailingSingleQuotes(
             suggestions: ArrayList<SuggestedWordInfo>, capsMode: CapsMode, trailingSingleQuotesCount: Int, defaultLocale: Locale
